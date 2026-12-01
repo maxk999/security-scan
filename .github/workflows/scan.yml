@@ -74,15 +74,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          # Релізи GitHub з раннерів час від часу відповідають помилкою (01.12.2026 — нестандартний HTTP 618,
+          # omnix-app: кілька прогонів за день), і крок падав без сканування. Повтори з паузою; у журнал — яка адреса.
+          get() {
+            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 -o "$2" "$1" \
+              || { echo "::error::не завантажилось після повторів: $1"; return 1; }
+          }
           # osv-scanner
-          curl -fsSLO "https://github.com/google/osv-scanner/releases/download/v${OSV_VER}/osv-scanner_linux_amd64"
-          curl -fsSL  "https://github.com/google/osv-scanner/releases/download/v${OSV_VER}/osv-scanner_SHA256SUMS" -o osv.sums
+          get "https://github.com/google/osv-scanner/releases/download/v${OSV_VER}/osv-scanner_linux_amd64" osv-scanner_linux_amd64
+          get "https://github.com/google/osv-scanner/releases/download/v${OSV_VER}/osv-scanner_SHA256SUMS" osv.sums
           grep ' osv-scanner_linux_amd64$' osv.sums | sha256sum -c -
           mv osv-scanner_linux_amd64 osv-scanner && chmod +x osv-scanner
           # trivy
           T="trivy_${TRIVY_VER}_Linux-64bit.tar.gz"
-          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/${T}"
-          curl -fsSL  "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/trivy_${TRIVY_VER}_checksums.txt" -o trivy.sums
+          get "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/${T}" "$T"
+          get "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/trivy_${TRIVY_VER}_checksums.txt" trivy.sums
           grep " ${T}$" trivy.sums | sha256sum -c -
           tar -xzf "$T" trivy && rm -f "$T"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
