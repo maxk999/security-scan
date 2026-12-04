@@ -9,6 +9,7 @@
 | Python, Node, .NET, Go, PHP, Rust… (lock-файли та маніфести) | osv-scanner (база OSV / GitHub Advisory) | CVE у залежностях і версію, де їх виправлено |
 | Dockerfile | `docker build`, потім `trivy image` | вразливі пакети образу, зокрема з `apk add` (openssl, musl, busybox, curl…) |
 | `FROM` у Dockerfile та `image:` у docker-compose | `trivy image` | вразливості базового образу, **EOL-гілку Alpine** |
+| `image:` з `@sha256:` | ще й `trivy image` по тегу без digest | чи закриє перепін знахідку: якщо свіжа збірка тегу її теж має — це «без виправлення» (чекаємо upstream), а не порада «новий digest» |
 | Dockerfile (конфігурація) | `trivy config` (лише HIGH/CRITICAL) | наприклад, запуск від root, секрети в образі |
 | Виправлення | Dependabot | PR з мінімальною безпечною версією бібліотеки; PR з новішим тегом образу без мажорних стрибків |
 

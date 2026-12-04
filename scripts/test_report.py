@@ -1,5 +1,5 @@
 # security-scan: перевірка вибору версії-фіксу (report.pick_fix)
-# Створено: 2026-11-14; оновлено: 2026-11-19
+# Створено: 2026-11-14; оновлено: 2026-12-04
 # Запуск: python3 -I scripts/test_report.py
 import importlib.util
 import pathlib
@@ -38,4 +38,23 @@ assert r.covered_by_build("./api/Dockerfile: FROM python:3.14-slim", labels)
 assert not r.covered_by_build("./web/Dockerfile: FROM nginx:1", labels)  # збірка не вдалась — база лишається
 assert not r.covered_by_build("./api/Dockerfile (зібраний образ)", labels)
 assert not r.covered_by_build("./docker-compose.yml: image postgres:18", labels)
+print("ok")
+
+# прибитий образ: знахідка, яку має й свіжа збірка тегу, — «без виправлення» (чекаємо upstream);
+# якої у свіжій нема — перепін її закриє, лишається з fixed
+import json, tempfile
+def vuln(pkg, cve):
+    return {"PkgName": pkg, "InstalledVersion": "1", "VulnerabilityID": cve, "Severity": "HIGH", "FixedVersion": "2"}
+r.OUT = pathlib.Path(tempfile.mkdtemp())
+(r.OUT / "trivy").mkdir()
+pin = "./docker-compose.yml: image postgres:18.7-trixie@sha256:c699"
+(r.OUT / "trivy/img-1.json").write_text(json.dumps({"_label": pin, "Results": [
+    {"Vulnerabilities": [vuln("stdlib", "CVE-gosu"), vuln("openssl", "CVE-ssl")]}]}))
+(r.OUT / "trivy/img-2.json").write_text(json.dumps({"_label": "./docker-compose.yml: fresh postgres:18.7-trixie",
+    "Results": [{"Vulnerabilities": [vuln("stdlib", "CVE-gosu")]}]}))
+fs = {f["id"]: f for f in r.trivy_findings()}
+assert set(fs) == {"CVE-gosu", "CVE-ssl"}  # свіжий тег — не окреме місце у звіті
+assert fs["CVE-gosu"]["fixed"] == "" and fs["CVE-ssl"]["fixed"] == "2"
+(r.OUT / "trivy/img-2.json").unlink()  # свіжий тег не просканувався — поводимось як раніше
+assert all(f["fixed"] == "2" for f in r.trivy_findings())
 print("ok")

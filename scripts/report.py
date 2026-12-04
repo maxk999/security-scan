@@ -105,10 +105,15 @@ def covered_by_build(where, labels):
 
 
 def trivy_findings():
-    res, eol, labels = [], [], set()
+    res, eol, labels, fresh = [], [], set(), {}
     for p in sorted((OUT / "trivy").glob("img-*.json")):
         d = json.loads(p.read_text() or "{}")
         label = norm(d.get("_label", d.get("ArtifactName", "?")))
+        if FRESH in label:
+            fresh[label.replace(FRESH, ": image ", 1)] = {
+                (v.get("PkgName"), v.get("VulnerabilityID"))
+                for r in d.get("Results") or [] for v in r.get("Vulnerabilities") or []}
+            continue
         labels.add(label)
         os_md = (d.get("Metadata") or {}).get("OS") or {}
         if os_md.get("EOSL"):
@@ -140,7 +145,21 @@ def trivy_findings():
                     "id": m.get("ID"), "sev": (m.get("Severity") or "UNKNOWN").upper(),
                     "fixed": (m.get("Resolution") or "")[:100], "title": (m.get("Title") or "")[:120],
                 })
-    return [f for f in res if not (f["kind"] == "image" and covered_by_build(f["where"], labels))] + eol
+    res = [f for f in res if not (f["kind"] == "image" and covered_by_build(f["where"], labels))]
+    return wait_upstream(res, fresh) + eol
+
+
+FRESH = ": fresh "
+
+
+def wait_upstream(res, fresh):
+    """Знахідка прибитого образу, яку має й свіжа збірка того ж тегу, — не наша дія: перепін нічого
+    не дасть, чекаємо перезбірки upstream. Тому вона йде як «без виправлення» (`fixed` порожній):
+    під ONLY_FIXABLE мовчить, а щойно свіжа збірка її закриє — зʼявиться новою з порадою перепіну."""
+    for f in res:
+        if f["kind"] == "image" and (f["pkg"].split(" ")[0], f["id"]) in fresh.get(f["where"], ()):
+            f["fixed"] = ""
+    return res
 
 
 def keep(f):
