@@ -103,7 +103,12 @@ done
 
 for cf in "${COMPOSE[@]}"; do
   while IFS= read -r img; do
-    [[ -n "$img" && "$img" != *'$'* ]] && scan_image "$img" "$cf: image $img" local-ok
+    [[ -n "$img" && "$img" != *'$'* ]] || continue
+    scan_image "$img" "$cf: image $img" local-ok
+    # Прибитий digest — ще й сам тег: «фікс є» в Trivy означає, що його випустив дистрибутив, а не що
+    # upstream перезібрав образ. Без цього порада «новий digest» ішла на знахідки, яких свіжа збірка
+    # не закриває (postgres 04-12: новий індекс, той самий amd64-образ, ті самі 34 high).
+    [[ "$img" == *@sha256:* ]] && scan_image "${img%@*}" "$cf: fresh ${img%@*}" local-ok
   done < <(grep -E '^\s*image:\s*' "$cf" | sed -E 's/^\s*image:\s*["'\'']?([^"'\'' #]+).*/\1/')
 done
 
