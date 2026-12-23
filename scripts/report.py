@@ -108,7 +108,11 @@ def trivy_findings():
     res, eol, labels, fresh = [], [], set(), {}
     for p in sorted((OUT / "trivy").glob("img-*.json")):
         d = json.loads(p.read_text() or "{}")
-        label = norm(d.get("_label", d.get("ArtifactName", "?")))
+        raw = d.get("_label", d.get("ArtifactName", "?"))
+        label = norm(raw)
+        # Образ compose без digest: Trivy щойно взяв найсвіжішу збірку тегу, тож pull нічого не закриє —
+        # чекаємо upstream (див. wait_upstream). Новіші теги пропонує Dependabot.
+        latest = ": image " in raw and not DIGEST.search(raw)
         if FRESH in label:
             fresh[label.replace(FRESH, ": image ", 1)] = {
                 (v.get("PkgName"), v.get("VulnerabilityID"))
@@ -130,7 +134,7 @@ def trivy_findings():
                     "kind": "image", "where": label,
                     "pkg": f"{v.get('PkgName')} {v.get('InstalledVersion')}",
                     "id": v.get("VulnerabilityID"), "sev": (v.get("Severity") or "UNKNOWN").upper(),
-                    "fixed": v.get("FixedVersion") or "", "title": (v.get("Title") or "")[:120],
+                    "fixed": "" if latest else v.get("FixedVersion") or "", "title": (v.get("Title") or "")[:120],
                 })
     p = OUT / "trivy-config.json"
     if p.exists():
@@ -243,9 +247,12 @@ def todo(current, new_keys):
 
 def telegram_text(current, new, resolved, new_errors, first_run):
     e = html.escape
-    worst = max((SEV_ORDER.get(f["sev"], 0) for f in current), default=0)
+    actionable = [f for f in current if f["kind"] not in ("dep", "image") or f["fixed"]]
+    worst = max((SEV_ORDER.get(f["sev"], 0) for f in actionable), default=0)
     if not current:
         status = "✅ вразливостей не знайдено"
+    elif not actionable:
+        status = "🟢 дій не потрібно"
     elif worst >= SEV_ORDER["HIGH"]:
         status = "🔴 потрібна дія"
     else:

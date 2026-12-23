@@ -1,5 +1,5 @@
 # security-scan: перевірка вибору версії-фіксу (report.pick_fix)
-# Створено: 2026-11-14; оновлено: 2026-12-04
+# Створено: 2026-11-14; оновлено: 2026-12-23
 # Запуск: python3 -I scripts/test_report.py
 import importlib.util
 import pathlib
@@ -57,4 +57,18 @@ assert set(fs) == {"CVE-gosu", "CVE-ssl"}  # свіжий тег — не окр
 assert fs["CVE-gosu"]["fixed"] == "" and fs["CVE-ssl"]["fixed"] == "2"
 (r.OUT / "trivy/img-2.json").unlink()  # свіжий тег не просканувався — поводимось як раніше
 assert all(f["fixed"] == "2" for f in r.trivy_findings())
+
+# образ compose без digest уже просканований найсвіжішим — усі знахідки чекають upstream, дій нема
+(r.OUT / "trivy/img-1.json").write_text(json.dumps({"_label": "./docker-compose.yml: image caddy:2.11.9",
+    "Results": [{"Vulnerabilities": [vuln("openssl", "CVE-ssl")]}]}))
+fs = r.trivy_findings()
+assert [f["fixed"] for f in fs] == [""]
+t = r.telegram_text(fs, fs, [], [], False)
+assert "🟢 дій не потрібно" in t and "Що зробити" not in t
+r.ONLY_FIXABLE = True
+assert not any(r.keep(f) for f in fs)
+# зібраний із Dockerfile образ — наша дія, як і раніше
+(r.OUT / "trivy/img-1.json").write_text(json.dumps({"_label": "./Dockerfile (зібраний образ)",
+    "Results": [{"Vulnerabilities": [vuln("openssl", "CVE-ssl")]}]}))
+assert [f["fixed"] for f in r.trivy_findings()] == ["2"]
 print("ok")
